@@ -1,4 +1,4 @@
-import { solve, defaultLiquids, defaults, doughForButter, formulas, layersOf, recipe, round, search, stripsOf, suggestFix, wrapSandwich } from "../lamination.js";
+import { solve, adviseHeight, bestButterSheet, slabLength, defaultLiquids, defaults, doughForButter, formulas, layersOf, recipe, round, search, stripsOf, suggestFix, wrapSandwich } from "../lamination.js";
 import { strings, fill, issueText } from "./i18n.js";
 import { el, numberField, choice, vec2, section, subhead } from "./controls.js";
 import { animation } from "./anim.js";
@@ -52,9 +52,10 @@ const out = q("#out");
 const butterVolume = () => (state.params.butterMass ?? defaults.butterMass) / (state.params.butterDensity ?? defaults.butterDensity);
 const thickness = () => state.params.butterThickness ?? defaults.butterThickness;
 const plannedSheet = () => {
-    const width = state.params.rollerWidth ?? defaults.rollerWidth;
-    return { width, length: round(butterVolume() / (width * thickness())) };
+    const width = Math.floor((state.params.rollerWidth ?? defaults.rollerWidth) + 1e-9);
+    return { width, length: slabLength(butterVolume(), width, thickness()) };
 };
+const wasteWorthSaving = (p) => Math.max(20, 0.01 * ((p.doughMass ?? defaults.doughMass) + (p.butterMass ?? defaults.butterMass)));
 const turns = () => state.params.turns ?? defaults.turns;
 const strips = () => stripsOf(turns());
 function stepLines(plan, str) {
@@ -281,7 +282,7 @@ function buildPanel() {
                 line.textContent = fill(t.ui.plannedSlab, {
                     w: round(sheet.width),
                     l: round(sheet.length),
-                    mm: mm(thickness()),
+                    mm: round((butterVolume() / (sheet.width * sheet.length)) * 10, 1),
                 });
             });
         }
@@ -306,6 +307,29 @@ function buildPanel() {
                 line.textContent = fill(t.ui.measuredSlab, { mm: round(v * 10, 1) });
             });
         }
+        derived(b, (line) => {
+            line.replaceChildren();
+            const p = effective();
+            const now = solve(p);
+            const best = bestButterSheet(p);
+            const same = best && Math.abs(best.width - now.butterSheet.width) < 1e-9 && Math.abs(best.length - now.butterSheet.length) < 1e-9;
+            const saved = best ? now.trimmedGrams - best.trimmedGrams : 0;
+            const worth = !now.feasible || saved >= wasteWorthSaving(p);
+            line.hidden = !best || same || !worth;
+            if (line.hidden || !best)
+                return;
+            const vars = { w: best.width, l: best.length, mm: round(best.thickness * 10, 1), g: Math.round(best.trimmedGrams), now: Math.round(now.trimmedGrams), n: best.plan.croissant.total };
+            line.appendChild(el("span", undefined, fill(now.feasible ? t.ui.slabBetter : t.ui.slabFits, vars)));
+            const btn = el("button", "applyfix", t.ui.applyButter);
+            btn.type = "button";
+            btn.addEventListener("click", () => {
+                state.butterMode = "measure";
+                state.params.butterSheet = { width: best.width, length: best.length };
+                save(state);
+                render();
+            });
+            line.appendChild(btn);
+        });
     });
     add(t.sections.folds, ["turns"], (b) => {
         const write = (next) => {
@@ -609,11 +633,92 @@ function options(p) {
     box.appendChild(el("p", "muted", t.ui.optNote));
     return box;
 }
+let adviceKey = "";
+let advice = null;
+function adviceLine(text, ...actions) {
+    const line = el("p", "fix");
+    line.appendChild(el("span", undefined, text));
+    for (const [label, take] of actions) {
+        const btn = el("button", "applyfix", label);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+            take();
+            save(state);
+            render();
+        });
+        line.appendChild(btn);
+    }
+    return line;
+}
+function heightNotice(p) {
+    const key = JSON.stringify([p, state.target]);
+    if (key !== adviceKey) {
+        adviceKey = key;
+        advice = adviseHeight(p, state.target);
+    }
+    const a = advice;
+    if (a.onTarget)
+        return null;
+    const box = el("div", "warnings");
+    const target = round(state.target);
+    box.appendChild(el("p", undefined, fill(t.ui.heightMiss, { h: round(a.height), target })));
+    const take = (turns) => () => {
+        state.params.turns = turns;
+    };
+    if (a.folds) {
+        const how = a.folds.changes.map(changeText).join(", ");
+        const text = fill(t.ui.heightByFolds, { how, got: round(a.folds.plan.strip.height), total: a.folds.plan.croissant.total });
+        box.appendChild(adviceLine(text, [t.ui.optUse, take(a.folds.params.turns)]));
+        return box;
+    }
+    if (a.butter) {
+        const s = a.butter;
+        const how = s.changes.length ? fill(t.ui.heightButterHow, { how: s.changes.map(changeText).join(", ") }) : "";
+        const text = fill(t.ui.heightByButter, {
+            w: s.width,
+            l: s.length,
+            mm: round(s.thickness * 10, 1),
+            how,
+            got: round(s.plan.strip.height),
+            total: s.plan.croissant.total,
+        });
+        box.appendChild(adviceLine(text, [
+            t.ui.applyButter,
+            () => {
+                state.butterMode = "measure";
+                state.params.butterSheet = { width: s.width, length: s.length };
+                state.params.turns = s.params.turns;
+            },
+        ]));
+    }
+    const { below, above } = a.nearest;
+    const ask = (v) => [
+        fill(t.ui.heightAsk, { v }),
+        () => {
+            state.target = v;
+        },
+    ];
+    if (below !== undefined && above !== undefined)
+        box.appendChild(adviceLine(fill(t.ui.heightGap, { target, below, above }), ask(below), ask(above)));
+    else if (below !== undefined)
+        box.appendChild(adviceLine(fill(t.ui.heightMax, { v: below, target }), ask(below)));
+    else if (above !== undefined)
+        box.appendChild(adviceLine(fill(t.ui.heightMin, { v: above, target }), ask(above)));
+    else if (!a.butter) {
+        box.appendChild(el("p", "fix none", t.ui.noHeight));
+    }
+    return box;
+}
 function renderOut(plan, p) {
     out.replaceChildren();
     const status = el("div", `status ${plan.feasible ? "ok" : "bad"}`);
     status.appendChild(el("span", "tag", plan.feasible ? t.ui.feasible : t.ui.notFeasible));
     out.appendChild(status);
+    if (state.target > 0) {
+        const notice = heightNotice(p);
+        if (notice)
+            out.appendChild(notice);
+    }
     if (plan.issues.length) {
         const box = el("div", "warnings");
         box.appendChild(el("h3", undefined, t.ui.warnings));

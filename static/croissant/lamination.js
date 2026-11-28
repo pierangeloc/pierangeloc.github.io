@@ -1,3 +1,7 @@
+export const MIN_FOLD_SHEET = 0.8;
+const FOLD_SHEETS = [MIN_FOLD_SHEET, 1.0, 1.2, 1.5, 2.0];
+const foldSheets = (list) => (list ?? FOLD_SHEETS).filter((t) => t >= MIN_FOLD_SHEET - 1e-9);
+export const slabLength = (volume, width, thickness) => Math.max(1, Math.round(volume / (width * thickness)));
 export const defaults = {
     doughMass: 3223,
     butterMass: 1000,
@@ -161,9 +165,9 @@ export function solve(input = {}) {
     const vTot = vDough + vButter;
     const massTot = p.doughMass + p.butterMass;
     const rho = massTot / vTot;
-    const W0 = p.packageWidth ?? (p.butterSheet ? p.butterSheet.width : p.rollerWidth);
+    const W0 = p.packageWidth ?? (p.butterSheet ? p.butterSheet.width : Math.floor(p.rollerWidth + 1e-9));
     const wb = p.butterSheet?.width ?? W0;
-    const lb = p.butterSheet?.length ?? vButter / (wb * p.butterThickness);
+    const lb = p.butterSheet?.length ?? slabLength(vButter, wb, p.butterThickness);
     const tb = vButter / (wb * lb);
     const packLen = lb;
     const doughLen = 2 * packLen;
@@ -214,6 +218,8 @@ export function solve(input = {}) {
         const tBlock = turn.fold * turn.sheet;
         if (!(turn.fold >= 2) || !(turn.sheet > 0) || !(turn.split >= 1))
             bad(`Passo ${id}: piega non valida.`, "invalidTurn", { fold: turn.fold, sheet: turn.sheet, split: turn.split }, id);
+        else if (turn.sheet < MIN_FOLD_SHEET - 1e-9)
+            note(`Passo ${id}: stendere a ${round(turn.sheet * 10, 0)} mm prima di piegare rischia di far fondere il burro nell'impasto: non sotto ${round(MIN_FOLD_SHEET * 10, 0)} mm.`, "foldSheetTooThin", { sheet: turn.sheet, min: MIN_FOLD_SHEET }, id);
         if (i > 0 && pin > p.rollerWidth + 1e-9)
             bad(`Passo ${id}: sotto il mattarello ci sono ${round(pin)} cm, il limite è ${p.rollerWidth}.`, "rollerExceeded", { width: pin, limit: p.rollerWidth }, id);
         if (pin > p.maxRollAspect * along + 1e-9)
@@ -363,8 +369,8 @@ function combos(lists) {
 const turnsIn = (p) => p.turns ?? defaults.turns;
 export const layersOf = (turns) => turns.reduce((n, t) => n * t.fold, 1);
 export const stripsOf = (turns) => turns.reduce((n, t) => n * t.split, 1);
-export function search(base = {}, opts = {}) {
-    const thick = opts.thicknesses ?? [0.8, 1.0, 1.2, 1.5, 2.0];
+export function candidates(base = {}, opts = {}) {
+    const thick = foldSheets(opts.thicknesses);
     const given = turnsIn(base);
     const plans = opts.foldPlans ?? [given.map((t) => t.fold)];
     const out = [];
@@ -388,6 +394,10 @@ export function search(base = {}, opts = {}) {
                 out.push({ params: { turns }, plan });
             }
     }
+    return out;
+}
+export function search(base = {}, opts = {}) {
+    const out = candidates(base, opts);
     const t = opts.targetHeight;
     out.sort((x, y) => {
         if (t !== undefined) {
@@ -401,7 +411,7 @@ export function search(base = {}, opts = {}) {
 }
 export function suggestFix(base = {}, opts = {}) {
     const p = { ...defaults, ...base };
-    const thicknesses = opts.thicknesses ?? [0.8, 1.0, 1.2, 1.5, 2.0];
+    const thicknesses = foldSheets(opts.thicknesses);
     const asked = p.turns;
     if (!asked.length)
         return null;
@@ -452,23 +462,90 @@ export function suggestFix(base = {}, opts = {}) {
     return null;
 }
 export function bestButterSheet(base = {}, opts = {}) {
-    const p = { ...defaults, ...base };
-    const t = opts.thickness ?? p.butterThickness;
-    const step = opts.step ?? 0.5;
-    const minWidth = opts.minWidth ?? 12;
-    if (!(t > 0) || !(p.rollerWidth > 0))
-        return null;
-    const vButter = p.butterMass / p.butterDensity;
     const out = [];
-    for (let w = p.rollerWidth; w >= minWidth; w -= step) {
-        const width = round(w, 2);
-        const length = vButter / (width * t);
-        const plan = solve({ ...base, butterSheet: { width, length } });
+    for (const sheet of wholeSlabs(base, opts)) {
+        const plan = solve({ ...base, butterSheet: { width: sheet.width, length: sheet.length } });
         if (!plan.feasible)
             continue;
-        out.push({ width, length, thickness: t, trimmedGrams: plan.trimmedGrams, plan });
+        out.push({ ...sheet, trimmedGrams: plan.trimmedGrams, plan });
     }
     out.sort((x, y) => x.trimmedGrams - y.trimmedGrams || y.width - x.width);
     return out[0] ?? null;
+}
+function wholeSlabs(base, opts) {
+    const p = { ...defaults, ...base };
+    const t = opts.thickness ?? p.butterThickness;
+    if (!(t > 0) || !(p.rollerWidth > 0))
+        return [];
+    const vButter = p.butterMass / p.butterDensity;
+    const out = [];
+    for (let width = Math.floor(p.rollerWidth + 1e-9); width >= (opts.minWidth ?? 12); width--) {
+        const length = slabLength(vButter, width, t);
+        out.push({ width, length, thickness: vButter / (width * length) });
+    }
+    return out;
+}
+export const HEIGHT_TOLERANCE = 0.5;
+function changesBetween(asked, turns) {
+    const out = [];
+    turns.forEach((turn, i) => {
+        const was = asked[i];
+        if (!was)
+            return;
+        for (const field of ["sheet", "split"])
+            if (Math.abs(turn[field] - was[field]) > 1e-9)
+                out.push({ turn: i, field, from: was[field], to: turn[field] });
+    });
+    return out;
+}
+const heightsOf = (cands) => cands.map((c) => c.plan.strip.height);
+export function heightRange(cands) {
+    if (!cands.length)
+        return null;
+    const hs = heightsOf(cands);
+    return { min: Math.min(...hs), max: Math.max(...hs) };
+}
+function closestReaching(cands, asked, target) {
+    return cands
+        .filter((c) => Math.abs(c.plan.strip.height - target) <= HEIGHT_TOLERANCE + 1e-9)
+        .map((c) => ({ c, changes: changesBetween(asked, c.params.turns) }))
+        .sort((x, y) => x.changes.length - y.changes.length ||
+        Math.abs(x.c.plan.strip.height - target) - Math.abs(y.c.plan.strip.height - target) ||
+        y.c.plan.croissant.total - x.c.plan.croissant.total)[0];
+}
+export function adviseHeight(base, target, opts = {}) {
+    const asked = turnsIn(base);
+    const height = solve(base).strip.height;
+    const onTarget = Math.abs(height - target) <= HEIGHT_TOLERANCE + 1e-9;
+    const cands = candidates(base, opts);
+    const range = heightRange(cands);
+    const best = onTarget ? undefined : closestReaching(cands, asked, target);
+    const folds = best
+        ? { params: best.c.params, changes: best.changes, strips: best.c.plan.strips, plan: best.c.plan }
+        : null;
+    const nearest = {};
+    if (!onTarget && !folds) {
+        const hs = heightsOf(cands);
+        const below = hs.filter((h) => h < target);
+        const above = hs.filter((h) => h > target);
+        if (below.length)
+            nearest.below = Math.floor(Math.max(...below) * 2 + 1e-9) / 2;
+        if (above.length)
+            nearest.above = Math.ceil(Math.min(...above) * 2 - 1e-9) / 2;
+    }
+    let butter = null;
+    if (!onTarget && !folds) {
+        const found = wholeSlabs(base, {}).flatMap((sheet) => {
+            const hit = closestReaching(candidates({ ...base, butterSheet: { width: sheet.width, length: sheet.length } }, opts), asked, target);
+            return hit ? [{ ...hit, sheet }] : [];
+        });
+        found.sort((x, y) => x.changes.length - y.changes.length ||
+            Math.abs(x.c.plan.strip.height - target) - Math.abs(y.c.plan.strip.height - target) ||
+            x.c.plan.trimmedGrams - y.c.plan.trimmedGrams);
+        const pick = found[0];
+        if (pick)
+            butter = { ...pick.sheet, params: pick.c.params, changes: pick.changes, plan: pick.c.plan };
+    }
+    return { target, height, onTarget, range, nearest, folds, butter };
 }
 export { round };
