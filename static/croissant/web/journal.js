@@ -23,8 +23,8 @@ export const emptyMeasured = () => Object.fromEntries(MEASURES.map((m) => [m.key
 export function predictionOf(plan) {
     return {
         feasible: plan.feasible,
-        croissants: plan.croissant.total,
-        pac: plan.pac.total,
+        croissants: plan.allocation.croissants,
+        pac: plan.allocation.pac,
         croissantGrams: plan.croissant.grams,
         trimmedGrams: plan.trimmedGrams,
         layers: plan.layers,
