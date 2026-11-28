@@ -83,9 +83,9 @@ const presets = {
     presetCroissant: defaults.turns,
     presetSfoglia: [
         { fold: 3, sheet: 1.6, split: 1 },
-        { fold: 3, sheet: 1.2, split: 1 },
-        { fold: 2, sheet: 1.0, split: 1 },
-        { fold: 2, sheet: 1.0, split: 1 },
+        { fold: 4, sheet: 1.2, split: 2 },
+        { fold: 4, sheet: 1.0, split: 1 },
+        { fold: 4, sheet: 1.0, split: 1 },
     ],
 };
 const effective = () => ({ ...state.params });
@@ -361,6 +361,7 @@ function buildPanel() {
                 onRevert: () => edit(i, { fold: base(i, "fold") }),
             }, modifiedTitle).node, choice({
                 label: t.labels.split,
+                hint: t.hints.split,
                 value: turn.split,
                 reference: base(i, "split"),
                 options: [1, 2, 3, 4, 5, 6].map((v) => ({ value: v, label: String(v) })),
