@@ -3,6 +3,7 @@ import { strings, fill, issueText } from "./i18n.js";
 import { el, numberField, choice, vec2, section, subhead } from "./controls.js";
 import { animation } from "./anim.js";
 import { threeView } from "./three-view.js";
+import { journal } from "./journal-ui.js";
 const STORE = "croissant-calc/v1";
 const initial = { butterSheet: { width: 31, length: 38 } };
 const load = () => {
@@ -888,6 +889,8 @@ function render() {
     buildPanel();
     refreshReset();
     recompute();
+    q("#journalBtn .txt").textContent = t.journal.open;
+    bakeJournal.refresh();
 }
 for (const b of document.querySelectorAll("[data-lang]")) {
     b.addEventListener("click", () => {
@@ -912,6 +915,28 @@ const stepText = (by) => {
 };
 q("#textDown").addEventListener("click", () => stepText(-TEXT_STEP));
 q("#textUp").addEventListener("click", () => stepText(TEXT_STEP));
+const bakeJournal = journal({
+    strings: () => t,
+    lang: () => state.lang,
+    snapshot: () => {
+        const p = effective();
+        return {
+            inputs: { params: p, liquids: state.liquids, butterMode: state.butterMode, doughMode: state.doughMode, target: state.target },
+            params: { ...defaults, ...p },
+            plan: solve(p),
+        };
+    },
+    restore: (inputs) => {
+        state.params = inputs.params;
+        state.liquids = inputs.liquids in formulas ? inputs.liquids : defaultLiquids;
+        state.butterMode = inputs.butterMode;
+        state.doughMode = inputs.doughMode;
+        state.target = inputs.target ?? 0;
+        save(state);
+        render();
+    },
+});
+q("#journalBtn").addEventListener("click", () => void bakeJournal.open());
 q("#resetAll").addEventListener("click", () => {
     state.params = { ...initial };
     state.butterMode = "measure";

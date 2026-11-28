@@ -767,3 +767,60 @@ td:nth-child(2), th:nth-child(2) { font-variant-numeric: tabular-nums; }
   transition: border-color 0.15s, background 0.15s;
 }
 .preset:hover { border-color: var(--accent); background: var(--fillbar); }
+
+/* ---- bake journal ---- */
+
+/* A dialog over the calculator rather than a third column: it is opened before and after a
+   bake, not read beside the plan. Same palette, same fields, no new colour. */
+dialog.journal {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 16px 18px 20px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+dialog.journal::backdrop { background: rgb(0 0 0 / 0.45); }
+.jhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.jhead h2 { margin: 0; font-size: 1.2903rem; }
+.jbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.jstatus { margin: 4px 0; color: var(--accent); font-size: 0.8065rem; }
+dialog.journal .secnote { margin: 4px 0 14px; }
+.jlist { display: flex; flex-direction: column; gap: 8px; }
+.jcard { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.jcard.open { border-color: var(--fillbar); }
+.jtoggle {
+  display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit;
+  font: inherit; padding: 10px 12px; cursor: pointer; border-radius: 8px;
+}
+.jtoggle:hover { background: var(--row); }
+.jsum { display: flex; flex-direction: column; gap: 2px; font-size: 0.8710rem; }
+.jsumtop { display: flex; justify-content: space-between; gap: 8px; }
+.jstars { color: var(--accent); letter-spacing: 1px; }
+.jbody { padding: 4px 12px 14px; }
+.jgroup {
+  margin: 14px 0 8px; font-size: 0.7742rem; font-weight: 600; letter-spacing: 0.03em;
+  font-variant-caps: small-caps; color: var(--muted);
+}
+.jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 10px; }
+.jfield { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.jfield.jwide { max-width: 260px; margin-top: 4px; }
+.jlabel { color: var(--muted); font-size: 0.7419rem; line-height: 1.25; }
+.jfield.error .box { border-color: var(--bad); }
+.jfield .helper { margin: 0; }
+.jfield input[type="datetime-local"] { color-scheme: dark; padding-right: 8px; }
+:root[data-theme="light"] .jfield input[type="datetime-local"] { color-scheme: light; }
+.jrating { display: flex; gap: 2px; }
+.jstar {
+  background: none; border: 0; padding: 0 3px; font-size: 1.4194rem; line-height: 1;
+  color: var(--fillbar); cursor: pointer;
+}
+.jstar.on { color: var(--accent); }
+.jnotes {
+  width: 100%; resize: vertical; background: transparent; color: var(--ink); font: inherit;
+  border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; outline: none;
+}
+.jnotes:focus { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.jactions { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; }
+.applyfix.jdanger:hover { border-color: var(--bad); color: var(--bad); }
