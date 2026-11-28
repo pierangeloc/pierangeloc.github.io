@@ -148,4 +148,37 @@ export function mergeBakes(here, incoming) {
     }
     return { write, added, updated, unchanged };
 }
+function canonical(v) {
+    if (typeof v === "number")
+        return Math.round(v * 1e6) / 1e6;
+    if (Array.isArray(v))
+        return v.map(canonical);
+    if (v && typeof v === "object")
+        return Object.fromEntries(Object.keys(v)
+            .filter((k) => v[k] !== undefined)
+            .sort()
+            .map((k) => [k, canonical(v[k])]));
+    return v;
+}
+export function recipeId(params, liquids) {
+    const text = JSON.stringify(canonical({ params, liquids }));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0").slice(0, 6);
+}
+export const recipeOf = (b) => recipeId(b.params, b.inputs.liquids);
+export function runNumbers(bakes) {
+    const groups = new Map();
+    for (const b of bakes) {
+        const k = recipeOf(b);
+        groups.set(k, [...(groups.get(k) ?? []), b]);
+    }
+    const out = new Map();
+    for (const runs of groups.values())
+        [...runs].sort((a, b) => -byDate(a, b)).forEach((b, i) => out.set(b.id, { n: i + 1, of: runs.length }));
+    return out;
+}
 export const byDate = (a, b) => Date.parse(b.date) - Date.parse(a.date);
