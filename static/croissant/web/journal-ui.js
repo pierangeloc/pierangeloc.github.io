@@ -1,6 +1,6 @@
 import { fill } from "./i18n.js";
 import { allBakes, deleteBake, persist, putBake, putBakes } from "./journal-db.js";
-import { MEASURES, byDate, exportFile, exportName, mergeBakes, newBake, parseImport, parseNumber, predictedFor, } from "./journal.js";
+import { MEASURES, byDate, exportFile, exportName, mergeBakes, newBake, parseImport, parseNumber, predictedFor, recipeId, recipeOf, runNumbers, } from "./journal.js";
 const el = (tag, cls, text) => {
     const n = document.createElement(tag);
     if (cls)
@@ -34,6 +34,8 @@ export function journal(host) {
     let openId = null;
     let status = "";
     let broken = false;
+    let filter = null;
+    let runs = new Map();
     const t = () => host.strings().journal;
     const locale = () => (host.lang() === "it" ? "it-IT" : "en-GB");
     async function reload() {
@@ -61,7 +63,19 @@ export function journal(host) {
         const head = el("div", "jsum");
         const when = new Date(b.date).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
         const top = el("div", "jsumtop");
-        top.append(el("strong", undefined, when), el("span", "jstars", b.rating ? "★".repeat(b.rating) + "☆".repeat(5 - b.rating) : ""));
+        const title = el("span", "jtitle");
+        title.appendChild(el("strong", undefined, when));
+        const id = recipeOf(b);
+        const run = runs.get(b.id);
+        const chip = el("span", `jchip${filter === id ? " on" : ""}`, fill(s.recipe, { id }) + (run && run.of > 1 ? ` · ${fill(s.runOf, run)}` : ""));
+        chip.title = s.chipHint;
+        chip.addEventListener("click", (e) => {
+            e.stopPropagation();
+            filter = filter === id ? null : id;
+            draw();
+        });
+        title.appendChild(chip);
+        top.append(title, el("span", "jstars", b.rating ? "★".repeat(b.rating) + "☆".repeat(5 - b.rating) : ""));
         head.appendChild(top);
         head.appendChild(el("span", "muted", fill(s.plan, {
             folds: b.params.turns.map((x) => x.fold).join("+"),
@@ -266,11 +280,34 @@ export function journal(host) {
         dialog.appendChild(bar);
         if (status)
             dialog.appendChild(el("p", "jstatus", status));
+        const { inputs, params } = host.snapshot();
+        const current = recipeId(params, inputs.liquids);
+        const before = bakes.filter((b) => recipeOf(b) === current).length;
+        const cur = el("p", "jcurrent");
+        cur.textContent = before
+            ? fill(before === 1 ? s.currentOnce : s.currentSame, { id: current, n: before })
+            : fill(s.currentNew, { id: current });
+        if (before && filter !== current)
+            cur.appendChild(button("linkbtn", fill(s.filterOn, { id: current }), () => {
+                filter = current;
+                draw();
+            }));
+        dialog.appendChild(cur);
         dialog.appendChild(el("p", "secnote", broken ? s.noStorage : s.storeNote));
         if (!bakes.length)
             dialog.appendChild(el("p", "muted", s.empty));
+        runs = runNumbers(bakes);
+        const shown = filter ? bakes.filter((b) => recipeOf(b) === filter) : bakes;
+        if (filter) {
+            const f = el("p", "jcurrent", fill(s.filtered, { id: filter, n: shown.length }));
+            f.appendChild(button("linkbtn", s.showAll, () => {
+                filter = null;
+                draw();
+            }));
+            dialog.appendChild(f);
+        }
         const list = el("div", "jlist");
-        for (const b of bakes) {
+        for (const b of shown) {
             const card = el("div", `jcard${b.id === openId ? " open" : ""}`);
             const sum = summary(b);
             const toggle = el("button", "jtoggle");
